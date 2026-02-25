@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>サッカーポジションプロッター Pro v7 (UI Adjusted)</title>
+    <script src="https://Bernardo-Castilho.github.io/DragDropTouch/DragDropTouch.js"></script>
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <style>
+        :root {
+            --pitch-green: #4CAF50;
+            --pitch-line: rgba(255, 255, 255, 0.8);
+            --accent: #2196F3;
+            --danger: #FF5722;
+            --text-main: #333;
+        }
+
+        body {
+            font-family: "Helvetica Neue", Arial, sans-serif;
+            margin: 0;
+            padding: 10px;
+            background-color: #f0f2f5;
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+
+        h1 { margin: 5px 0 10px 0; font-size: 1.1rem; text-align: center; }
+        .container { display: flex; gap: 15px; flex-grow: 1; overflow: hidden; }
+
+        @media (max-width: 768px) {
+            .container { flex-direction: column-reverse; height: auto; overflow: visible; }
+            body { height: auto; overflow-y: auto; }
+        }
+
+        /* サイドバー */
+        .sidebar {
+            flex: 1; min-width: 260px; background: white; padding: 15px;
+            border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+            display: flex; flex-direction: column; overflow-y: auto;
+        }
+
+        h3 { margin: 15px 0 8px 0; font-size: 0.95rem; border-bottom: 2px solid #eee; padding-bottom: 5px; }
+        .form-group { margin-bottom: 10px; }
+        label { display: block; margin-bottom: 4px; font-weight: bold; font-size: 0.85rem; color: #555; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; font-size: 14px; }
+
+        .pos-selector { display: flex; gap: 5px; margin-bottom: 10px; }
+        .pos-checkbox { display: none; }
+        .pos-label { flex: 1; text-align: center; padding: 8px 2px; border: 1px solid #ddd; border-radius: 4px; font-size: 0.8rem; cursor: pointer; background: #f9f9f9; }
+        .pos-checkbox:checked+.pos-label { background-color: var(--accent); color: white; border-color: var(--accent); font-weight: bold; }
+
+        button { width: 100%; padding: 12px; background-color: var(--accent); color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; margin-bottom: 5px; }
+        .btn-danger { background-color: var(--danger); margin-top: auto; font-size: 0.8rem; }
+        .btn-save-img { background-color: var(--pitch-green); }
+
+        .player-card {
+            background: #fff; border: 1px solid #eee; padding: 8px 12px; margin-bottom: 6px;
+            border-radius: 8px; cursor: grab; font-size: 0.9rem; display: flex; align-items: center; gap: 8px;
+        }
+
+        /* ピッチエリア (v6仕様維持) */
+        .pitch-area {
+            flex: 2; display: flex; justify-content: center; align-items: flex-start;
+            background: #e0e0e0; border-radius: 12px; padding: 20px; overflow: auto; min-height: 300px; position: relative;
+        }
+        .pitch {
+            width: 100%; max-width: 500px; aspect-ratio: 2/3; background-color: var(--pitch-green);
+            position: relative; border: 3px solid var(--pitch-line); box-sizing: border-box;
+            background-image: repeating-linear-gradient(0deg, transparent, transparent 20px, rgba(0, 0, 0, 0.05) 20px, rgba(0, 0, 0, 0.05) 40px);
+        }
+        .pitch::before { content: ''; position: absolute; top: 50%; left: 0; right: 0; height: 2px; background: var(--pitch-line); }
+        .pitch::after { content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 20%; height: 13.3%; border: 2px solid var(--pitch-line); border-radius: 50%; }
+        .penalty-area-top { position: absolute; top: 0; left: 25%; width: 50%; height: 16%; border: 2px solid var(--pitch-line); border-top: none; }
+        .penalty-area-bottom { position: absolute; bottom: 0; left: 25%; width: 50%; height: 16%; border: 2px solid var(--pitch-line); border-bottom: none; }
+        .goal-area-top { position: absolute; top: 0; left: 37.5%; width: 25%; height: 6%; border: 2px solid var(--pitch-line); border-top: none; }
+        .goal-area-bottom { position: absolute; bottom: 0; left: 37.5%; width: 25%; height: 6%; border: 2px solid var(--pitch-line); border-bottom: none; }
+
+        /* 選手の駒と名前ラベル */
+        .field-player-slot {
+            position: absolute; transform: translate(-50%, -50%);
+            width: 50px; display: flex; flex-direction: column; align-items: center; z-index: 10;
+        }
+        .photo-circle {
+            width: 46px; height: 46px; background: white; border: 2px solid #333; border-radius: 50%;
+            overflow: hidden; display: flex; justify-content: center; align-items: center;
+            cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            background-size: cover; background-position: center; position: relative;
+        }
+        .photo-circle.empty { font-size: 0.7rem; color: #999; }
+        .player-label {
+            margin-top: 4px; background: rgba(0, 0, 0, 0.7); color: white;
+            padding: 1px 6px; border-radius: 4px; font-size: 0.7rem; white-space: nowrap; pointer-events: none;
+        }
+
+        /* モーダル */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 1000;
+        }
+        .modal { background: white; padding: 20px; border-radius: 12px; width: 85%; max-width: 320px; text-align: center; position: relative; }
+        .info-photo { width: 100px; height: 100px; border-radius: 50%; border: 3px solid var(--accent); margin: 0 auto 10px; overflow: hidden; background: #eee; }
+        .info-photo img { width: 100%; height: 100%; object-fit: cover; }
+        .info-memo { background: #f9f9f9; padding: 10px; border-radius: 8px; font-size: 0.9rem; margin-top: 10px; text-align: left; min-height: 40px; }
+        .btn-modal-close { background: #666; margin-top: 15px; }
+        .btn-delete-player { background: none; color: #ff5722; font-size: 0.75rem; border: none; cursor: pointer; text-decoration: underline; margin-top: 15px; }
+    </style>
+</head>
+
+<body>
+
+    <h1>サッカーポジションプロッター Pro v7</h1>
+
+    <div class="container">
+        <div class="sidebar">
+            <button class="btn-save-img" onclick="savePitchImage()">📷 画像をダウンロード</button>
+            
+            <h3>ピッチ設定</h3>
+            <div class="form-group">
+                <label>人数制</label>
+                <select id="teamSizeSelector" onchange="handleSizeChange()">
+                    <option value="11">11人制</option>
+                    <option value="8">8人制</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>フォーメーション</label>
+                <select id="formationSelector" onchange="handleFormationChange()"></select>
+            </div>
+
+            <h3>選手登録</h3>
+            <div class="form-group"><input type="text" id="playerName" placeholder="選手名"></div>
+            <div class="form-group"><input type="text" id="playerMemo" placeholder="メモ（特徴、課題など）"></div>
+            <div class="form-group">
+                <label>顔写真</label>
+                <input type="file" id="playerPhoto" accept="image/*">
+            </div>
+            <div class="pos-selector">
+                <input type="checkbox" id="posGK" value="GK" class="pos-checkbox"><label for="posGK" class="pos-label">GK</label>
+                <input type="checkbox" id="posDF" value="DF" class="pos-checkbox"><label for="posDF" class="pos-label">DF</label>
+                <input type="checkbox" id="posMF" value="MF" class="pos-checkbox" checked><label for="posMF" class="pos-label">MF</label>
+                <input type="checkbox" id="posFW" value="FW" class="pos-checkbox"><label for="posFW" class="pos-label">FW</label>
+            </div>
+            <button onclick="addPlayer()">登録</button>
+
+            <h3>ベンチ</h3>
+            <div id="playerList" ondragover="event.preventDefault()" ondrop="dropToBench(event)" style="min-height: 80px; border: 2px dashed #ddd; border-radius: 8px; padding: 5px; margin-bottom: 15px;"></div>
+            
+            <button class="btn-danger" onclick="clearAllData()">♻️ 全データをリセット</button>
+        </div>
+
+        <div class="pitch-area" id="captureArea">
+            <div class="pitch" id="pitch">
+                <div class="penalty-area-top"></div><div class="goal-area-top"></div>
+                <div class="penalty-area-bottom"></div><div class="goal-area-bottom"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="infoModal">
+        <div class="modal">
+            <div class="info-photo" id="infoPhoto"></div>
+            <h2 id="infoName" style="margin:5px 0;"></h2>
+            <div id="infoPos" style="color:var(--accent); font-weight:bold; font-size:0.8rem;"></div>
+            <div id="infoMemo" class="info-memo"></div>
+            
+            <button class="btn-modal-close" onclick="closeInfoModal()">閉じる</button>
+            <div>
+                <button class="btn-delete-player" id="deleteBtn">この選手を削除する</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const formations = {
+            "11": { "4-4-2": [{x:50,y:92,r:"GK"},{x:15,y:78,r:"DF"},{x:38,y:82,r:"DF"},{x:62,y:82,r:"DF"},{x:85,y:78,r:"DF"},{x:15,y:45,r:"MF"},{x:38,y:52,r:"MF"},{x:62,y:52,r:"MF"},{x:85,y:45,r:"MF"},{x:35,y:20,r:"FW"},{x:65,y:20,r:"FW"}] },
+            "8": { "2-3-2": [{x:50,y:90,r:"GK"},{x:30,y:75,r:"DF"},{x:70,y:75,r:"DF"},{x:20,y:50,r:"MF"},{x:50,y:50,r:"MF"},{x:80,y:50,r:"MF"},{x:35,y:25,r:"FW"},{x:65,y:25,r:"FW"}] }
+        };
+
+        let appState = { players: [], teamSize: "11", formationKey: "4-4-2" };
+        const STORAGE_KEY = 'plotter_v7_data';
+
+        window.onload = () => {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if(saved) appState = JSON.parse(saved);
+            updateFormationOptions();
+            renderApp();
+        };
+
+        function saveData() { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); }
+
+        function clearAllData() {
+            if(confirm("登録した選手と配置をすべて削除しますか？")) {
+                localStorage.removeItem(STORAGE_KEY);
+                location.reload();
+            }
+        }
+
+        async function addPlayer() {
+            const name = document.getElementById('playerName').value;
+            if(!name) return;
+            const memo = document.getElementById('playerMemo').value;
+            const file = document.getElementById('playerPhoto').files[0];
+            const pos = [];
+            ['GK','DF','MF','FW'].forEach(p => { if(document.getElementById('pos'+p).checked) pos.push(p); });
+
+            let photo = null;
+            if(file) {
+                photo = await new Promise(res => {
+                    const reader = new FileReader();
+                    reader.onload = e => res(e.target.result);
+                    reader.readAsDataURL(file);
+                });
+            }
+
+            appState.players.push({ id: Date.now().toString(), name, memo, photo, pos, slotIndex: null });
+            renderApp(); saveData();
+            document.getElementById('playerName').value = "";
+            document.getElementById('playerMemo').value = "";
+            document.getElementById('playerPhoto').value = "";
+        }
+
+        function renderApp() {
+            const pitch = document.getElementById('pitch');
+            pitch.querySelectorAll('.field-player-slot').forEach(e => e.remove());
+
+            const slots = formations[appState.teamSize][appState.formationKey];
+            slots.forEach((s, i) => {
+                const container = document.createElement('div');
+                container.className = 'field-player-slot';
+                container.style.left = s.x + '%'; container.style.top = s.y + '%';
+
+                const player = appState.players.find(p => p.slotIndex === i);
+                const circle = document.createElement('div');
+                circle.className = 'photo-circle' + (player ? '' : ' empty');
+
+                if(player) {
+                    if(player.photo) circle.style.backgroundImage = `url(${player.photo})`;
+                    else circle.textContent = '👤';
+                    
+                    circle.onclick = () => openInfoModal(player.id);
+                    circle.draggable = true;
+                    circle.ondragstart = (e) => e.dataTransfer.setData("text", player.id);
+
+                    const label = document.createElement('div');
+                    label.className = 'player-label';
+                    label.textContent = player.name;
+                    container.appendChild(circle);
+                    container.appendChild(label);
+                } else {
+                    circle.textContent = s.r;
+                    circle.ondragover = e => e.preventDefault();
+                    circle.ondrop = e => dropToField(e, i);
+                    container.appendChild(circle);
+                }
+                pitch.appendChild(container);
+            });
+
+            const bench = document.getElementById('playerList');
+            bench.innerHTML = "";
+            appState.players.filter(p => p.slotIndex === null).forEach(p => {
+                const div = document.createElement('div');
+                div.className = 'player-card';
+                div.draggable = true;
+                div.ondragstart = (e) => e.dataTransfer.setData("text", p.id);
+                div.innerHTML = `<div style="width:24px;height:24px;border-radius:50%;overflow:hidden;background:#eee;display:flex;align-items:center;justify-content:center;">${p.photo ? `<img src="${p.photo}" style="width:100%;height:100%;object-fit:cover;">` : '👤'}</div> ${p.name}`;
+                div.onclick = () => openInfoModal(p.id);
+                bench.appendChild(div);
+            });
+        }
+
+        function dropToField(e, idx) {
+            const id = e.dataTransfer.getData("text");
+            const p = appState.players.find(x => x.id === id);
+            if(p) { 
+                const existing = appState.players.find(x => x.slotIndex === idx);
+                if(existing) existing.slotIndex = null;
+                p.slotIndex = idx; 
+                renderApp(); saveData(); 
+            }
+        }
+
+        function dropToBench(e) {
+            const id = e.dataTransfer.getData("text");
+            const p = appState.players.find(x => x.id === id);
+            if(p) { p.slotIndex = null; renderApp(); saveData(); }
+        }
+
+        function openInfoModal(id) {
+            const p = appState.players.find(x => x.id === id);
+            document.getElementById('infoName').textContent = p.name;
+            document.getElementById('infoPos').textContent = p.pos.join(' / ');
+            document.getElementById('infoMemo').textContent = p.memo || "メモなし";
+            document.getElementById('infoPhoto').innerHTML = p.photo ? `<img src="${p.photo}">` : '👤';
+            
+            document.getElementById('deleteBtn').onclick = () => {
+                if(confirm(`${p.name} 選手を削除しますか？`)) {
+                    appState.players = appState.players.filter(x => x.id !== id);
+                    closeInfoModal(); renderApp(); saveData();
+                }
+            };
+            
+            document.getElementById('infoModal').style.display = 'flex';
+        }
+
+        function closeInfoModal() { document.getElementById('infoModal').style.display = 'none'; }
+        function handleSizeChange() { appState.teamSize = document.getElementById('teamSizeSelector').value; updateFormationOptions(); renderApp(); saveData(); }
+        function updateFormationOptions() {
+            const sel = document.getElementById('formationSelector'); sel.innerHTML = "";
+            Object.keys(formations[appState.teamSize]).forEach(k => {
+                const opt = document.createElement('option'); opt.value = k; opt.textContent = k; sel.appendChild(opt);
+            });
+            appState.formationKey = sel.value;
+        }
+        function handleFormationChange() { appState.formationKey = document.getElementById('formationSelector').value; renderApp(); saveData(); }
+
+        function savePitchImage() {
+            html2canvas(document.getElementById('captureArea')).then(canvas => {
+                const a = document.createElement('a'); a.download = 'tactics.png'; a.href = canvas.toDataURL(); a.click();
+            });
+        }
+    </script>
+</body>
+</html>
